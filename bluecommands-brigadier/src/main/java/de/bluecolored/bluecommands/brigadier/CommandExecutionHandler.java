@@ -26,10 +26,13 @@ package de.bluecolored.bluecommands.brigadier;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import de.bluecolored.bluecommands.ParseResult;
-import org.jetbrains.annotations.Nullable;
 
 public interface CommandExecutionHandler<C, T> {
 
     int handle(ParseResult<C, T> parseResult) throws CommandSyntaxException;
+
+    default int handleParseException(RuntimeException exception) {
+        throw exception;
+    }
 
 }

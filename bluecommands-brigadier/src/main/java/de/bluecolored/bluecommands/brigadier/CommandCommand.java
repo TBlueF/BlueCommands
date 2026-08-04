@@ -28,10 +28,8 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import de.bluecolored.bluecommands.Command;
 import de.bluecolored.bluecommands.InputReader;
-import de.bluecolored.bluecommands.ParseMatch;
 import de.bluecolored.bluecommands.ParseResult;
 
-import java.util.Comparator;
 import java.util.function.Function;
 
 class CommandCommand<C, D, T> implements com.mojang.brigadier.Command<D> {
@@ -48,10 +46,14 @@ class CommandCommand<C, D, T> implements com.mojang.brigadier.Command<D> {
 
     @Override
     public int run(CommandContext<D> context) throws CommandSyntaxException {
-        InputReader inputReader = new InputReader(context.getInput());
-        inputReader.setPosition(context.getRange().getStart());
-        ParseResult<C, T> result = command.parse(contextConverter.apply(context.getSource()), inputReader);
-        return executionHandler.handle(result);
+        try {
+            InputReader inputReader = new InputReader(context.getInput());
+            inputReader.setPosition(context.getRange().getStart());
+            ParseResult<C, T> result = command.parse(contextConverter.apply(context.getSource()), inputReader);
+            return executionHandler.handle(result);
+        } catch (RuntimeException ex) {
+            return executionHandler.handleParseException(ex);
+        }
     }
 
 }
