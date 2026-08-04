@@ -98,15 +98,6 @@ tasks.withType(AbstractArchiveTask::class).configureEach {
     isPreserveFileTimestamps = false
 }
 
-tasks.javadoc {
-    options {
-        (this as? StandardJavadocDocletOptions)?.apply {
-            links(
-                "https://docs.oracle.com/javase/8/docs/api/"
-            )
-        }
-    }
-}
 
 publishing {
     repositories {
