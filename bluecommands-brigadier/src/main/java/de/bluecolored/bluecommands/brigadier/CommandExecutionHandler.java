@@ -31,7 +31,7 @@ public interface CommandExecutionHandler<C, T> {
 
     int handle(ParseResult<C, T> parseResult) throws CommandSyntaxException;
 
-    default int handleParseException(RuntimeException exception) {
+    default int handleParseException(RuntimeException exception) throws CommandSyntaxException {
         throw exception;
     }
 
