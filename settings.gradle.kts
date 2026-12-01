@@ -10,4 +10,4 @@ rootProject.name = "BlueCommands"
 
 include("bluecommands-core")
 include("bluecommands-brigadier")
-include("fabric-test-mod")
+//include("fabric-test-mod")
