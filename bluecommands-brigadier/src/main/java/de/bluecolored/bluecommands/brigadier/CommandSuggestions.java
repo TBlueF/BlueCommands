@@ -25,7 +25,6 @@
 package de.bluecolored.bluecommands.brigadier;
 
 import com.mojang.brigadier.context.CommandContext;
-import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import de.bluecolored.bluecommands.*;
@@ -33,27 +32,27 @@ import de.bluecolored.bluecommands.*;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
 
-class CommandSuggestionProvider<D> implements SuggestionProvider<D> {
+public class CommandSuggestions<C> {
 
-    private final ParseFunction<D> command;
+    private final Command<C, ?> command;
 
-    public <C> CommandSuggestionProvider(Command<C, ?> command, Function<D, C> conversion) {
-        this.command = (context, input) -> command.parse(conversion.apply(context), input);
+    public CommandSuggestions(Command<C, ?> command) {
+        this.command = command;
     }
 
-    @Override
-    public CompletableFuture<Suggestions> getSuggestions(CommandContext<D> context, SuggestionsBuilder suggestionsBuilder) {
+    public CompletableFuture<Suggestions> suggest(C context, CommandContext<?> brigadierContext, SuggestionsBuilder suggestionsBuilder) {
+        String input = brigadierContext.getInput();
+        int start = brigadierContext.getRange().getStart();
+
         return CompletableFuture.supplyAsync(() -> {
-            InputReader inputReader = new InputReader(context.getInput());
-            inputReader.setPosition(context.getRange().getStart());
-            ParseResult<?, ?> result = command.parse(context.getSource(), inputReader);
+            InputReader inputReader = new InputReader(input);
+            inputReader.setPosition(start);
+            ParseResult<C, ?> result = command.parse(context, inputReader);
 
             // only get suggestions for last word
-            int start = suggestionsBuilder.getInput().lastIndexOf(' ') + 1;
-            SuggestionsBuilder builder = suggestionsBuilder.createOffset(start);
+            int wordStart = suggestionsBuilder.getInput().lastIndexOf(' ') + 1;
+            SuggestionsBuilder builder = suggestionsBuilder.createOffset(wordStart);
 
             Map<String, Suggestion> suggestionMap = new HashMap<>();
             for (ParseFailure<?, ?> failure : result.getFailures()) {
@@ -64,8 +63,8 @@ class CommandSuggestionProvider<D> implements SuggestionProvider<D> {
             }
 
             for (var suggestion : suggestionMap.values()) {
-                if (suggestion instanceof TooltipSuggestion) {
-                    builder.suggest(suggestion.getString(), ((TooltipSuggestion) suggestion).getTooltip());
+                if (suggestion instanceof TooltipSuggestion tooltipSuggestion) {
+                    builder.suggest(suggestion.getString(), tooltipSuggestion.getTooltip());
                 } else {
                     builder.suggest(suggestion.getString());
                 }
@@ -73,10 +72,6 @@ class CommandSuggestionProvider<D> implements SuggestionProvider<D> {
 
             return builder.build();
         });
-    }
-
-    interface ParseFunction<C> {
-        ParseResult<?, ?> parse(C context, InputReader input);
     }
 
 }

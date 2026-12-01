@@ -38,4 +38,8 @@ public interface CommandExecutable<C, T> {
         return true;
     }
 
+    default PermissionRequirement getPermissionRequirement() {
+        return PermissionRequirement.none();
+    }
+
 }

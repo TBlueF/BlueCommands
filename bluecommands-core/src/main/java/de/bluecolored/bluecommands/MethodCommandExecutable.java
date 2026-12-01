@@ -25,6 +25,7 @@
 package de.bluecolored.bluecommands;
 
 import de.bluecolored.bluecommands.annotations.Argument;
+import de.bluecolored.bluecommands.annotations.Permission;
 import de.bluecolored.bluecommands.annotations.Priority;
 
 import java.lang.reflect.InvocationTargetException;
@@ -38,6 +39,7 @@ public class MethodCommandExecutable<C> implements CommandExecutable<C, Object> 
     private final Method method;
     private final Object holder;
     private final int priority;
+    private final PermissionRequirement permissionRequirement;
 
     private final BlueCommands<C> blueCommands;
 
@@ -50,6 +52,11 @@ public class MethodCommandExecutable<C> implements CommandExecutable<C, Object> 
 
         Priority priority = method.getAnnotation(Priority.class);
         this.priority = priority != null ? priority.value() : 0;
+
+        Permission permission = method.getAnnotation(Permission.class);
+        this.permissionRequirement = permission != null ?
+                PermissionRequirement.permission(permission.value()) :
+                PermissionRequirement.none();
     }
 
     @Override
@@ -96,7 +103,13 @@ public class MethodCommandExecutable<C> implements CommandExecutable<C, Object> 
 
     @Override
     public boolean isValid(C context) {
-        return blueCommands.checkContext(context, method);
+        return blueCommands.checkPermissions(context, permissionRequirement) &&
+                blueCommands.checkContext(context, method);
+    }
+
+    @Override
+    public PermissionRequirement getPermissionRequirement() {
+        return permissionRequirement;
     }
 
     public Method getMethod() {

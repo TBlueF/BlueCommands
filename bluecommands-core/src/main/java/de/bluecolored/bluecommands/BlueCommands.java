@@ -49,6 +49,7 @@ public class BlueCommands<C> {
     private final Map<Class<?>, ArgumentParser<C, ?>> argumentParsersByArgumentType;
     private final Map<Class<?>, Function<C, ?>> contextResolvers;
     private final Map<Class<? extends Annotation>, BiPredicate<? extends Annotation, C>> annotationContextPredicate;
+    private volatile @Nullable BiPredicate<C, String> permissionChecker;
 
     public BlueCommands() {
         this.argumentParsersById = new ConcurrentHashMap<>();
@@ -211,6 +212,14 @@ public class BlueCommands<C> {
         annotationContextPredicate.put(annotationType, contextPredicate);
     }
 
+    public void setPermissionChecker(@Nullable BiPredicate<C, String> permissionChecker) {
+        this.permissionChecker = permissionChecker;
+    }
+
+    public @Nullable BiPredicate<C, String> getPermissionChecker() {
+        return permissionChecker;
+    }
+
     @SuppressWarnings("unchecked")
     public <T> @Nullable ArgumentParser<C, ? extends T> getParserByArgumentType(Class<T> argumentType) {
         return (ArgumentParser<C, ? extends T>) argumentParsersByArgumentType.get(argumentType);
@@ -259,6 +268,15 @@ public class BlueCommands<C> {
             if (!predicate.test(annotation, context)) return false;
         }
         return true;
+    }
+
+    public boolean checkPermissions(C context, PermissionRequirement requirement) {
+        if (requirement instanceof PermissionRequirement.None) return true;
+
+        BiPredicate<C, String> checker = this.permissionChecker;
+        if (checker == null) return false;
+
+        return requirement.test(permission -> checker.test(context, permission));
     }
 
 }

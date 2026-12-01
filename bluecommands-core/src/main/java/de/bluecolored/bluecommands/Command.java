@@ -157,6 +157,14 @@ public class Command<C, T> {
         return false;
     }
 
+    public PermissionRequirement getPermissionRequirement() {
+        List<PermissionRequirement> requirements = new ArrayList<>(subCommands.size() + 1);
+        if (executable != null) requirements.add(executable.getPermissionRequirement());
+        for (Command<C, T> subCommand : subCommands)
+            requirements.add(subCommand.getPermissionRequirement());
+        return PermissionRequirement.anyOf(requirements);
+    }
+
     /**
      * Returns true if this command is equal to the provided command, ignoring any subcommands.
      */

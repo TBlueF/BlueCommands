@@ -24,18 +24,16 @@
  */
 package de.bluecolored.bluecommands.brigadier;
 
-import com.mojang.brigadier.arguments.*;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.tree.CommandNode;
 import de.bluecolored.bluecommands.ArgumentCommand;
 import de.bluecolored.bluecommands.Command;
 import de.bluecolored.bluecommands.LiteralCommand;
-import de.bluecolored.bluecommands.parsers.NumberArgumentParser;
-import de.bluecolored.bluecommands.parsers.SimpleArgumentParser;
+import de.bluecolored.bluecommands.PermissionRequirement;
 
 import java.util.*;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 public final class BrigadierBridge {
@@ -56,21 +54,21 @@ public final class BrigadierBridge {
     public static <C, D, T> Collection<CommandNode<D>> createCommandNodes(
             Command<C, T> command,
             CommandExecutionHandler<C, T> executionHandler,
-            Function<D, C> contextConverter
+            BrigadierAdapter<C, D> adapter
     ) {
         return createCommandNodes(
                 List.of(command),
-                new CommandSuggestionProvider<>(command, contextConverter),
-                new CommandCommand<>(command, executionHandler, contextConverter),
-                contextConverter
+                adapter.suggestionProvider(new CommandSuggestions<>(command)),
+                new CommandCommand<>(command, executionHandler, adapter::context),
+                adapter
         );
     }
 
     private static <C, D, T> Collection<CommandNode<D>> createCommandNodes(
             Collection<Command<C, T>> commands,
-            com.mojang.brigadier.suggestion.SuggestionProvider<D> suggestionProvider,
+            SuggestionProvider<D> suggestionProvider,
             com.mojang.brigadier.Command<D> executor,
-            Function<D, C> contextConverter
+            BrigadierAdapter<C, D> adapter
     ) {
         Set<Command<C, T>> nodes = new HashSet<>();
         for (var command : commands)
@@ -80,57 +78,59 @@ public final class BrigadierBridge {
 
         // literals
         for (Command<C, T> node : nodes) {
-            if (!(node instanceof LiteralCommand)) continue;
+            if (!(node instanceof LiteralCommand<C, T> literal)) continue;
 
-            LiteralArgumentBuilder<D> builder = LiteralArgumentBuilder.literal(((LiteralCommand<C, T>) node).getLiteral());
-            builder.requires(d -> node.isValid(contextConverter.apply(d)));
+            LiteralArgumentBuilder<D> builder = LiteralArgumentBuilder.literal(literal.getLiteral());
+            builder.requires(adapter.requirement(node.getPermissionRequirement(), node::isValid));
             if (node.getExecutable() != null) builder.executes(executor);
-            createCommandNodes(node.getSubCommands(), suggestionProvider, executor, contextConverter).forEach(builder::then);
+            createCommandNodes(node.getSubCommands(), suggestionProvider, executor, adapter).forEach(builder::then);
 
             commandNodes.add(builder.build());
         }
 
         // group arguments by brigadier-type
-        // using an enum-map here sorts the arguments by their type as well (enum-ordinal) -> this is important
-        EnumMap<CommonNodeType, Set<ArgumentCommand<C, T>>> typedArguments = nodes.stream()
+        // using an enum-map here sorts the arguments by their kind as well (enum-ordinal) -> this is important
+        EnumMap<ArgumentKind, Set<ArgumentCommand<C, T>>> typedArguments = nodes.stream()
                 .filter(c -> c instanceof ArgumentCommand)
                 .map(c -> (ArgumentCommand<C, T>) c)
                 .collect(Collectors.groupingBy(
-                        CommonNodeType::getFor,
-                        () -> new EnumMap<>(CommonNodeType.class),
+                        ArgumentKind::of,
+                        () -> new EnumMap<>(ArgumentKind.class),
                         Collectors.toSet()
                 ));
 
         // group string-type arguments together further
-        if (typedArguments.containsKey(CommonNodeType.WORD) && typedArguments.containsKey(CommonNodeType.STRING))
-            typedArguments.get(CommonNodeType.STRING).addAll(typedArguments.remove(CommonNodeType.WORD));
-        if (typedArguments.containsKey(CommonNodeType.STRING) && typedArguments.containsKey(CommonNodeType.GREEDY))
-            typedArguments.get(CommonNodeType.GREEDY).addAll(typedArguments.remove(CommonNodeType.STRING));
+        if (typedArguments.containsKey(ArgumentKind.WORD) && typedArguments.containsKey(ArgumentKind.STRING))
+            typedArguments.get(ArgumentKind.STRING).addAll(typedArguments.remove(ArgumentKind.WORD));
+        if (typedArguments.containsKey(ArgumentKind.STRING) && typedArguments.containsKey(ArgumentKind.GREEDY))
+            typedArguments.get(ArgumentKind.GREEDY).addAll(typedArguments.remove(ArgumentKind.STRING));
 
-        typedArguments.forEach((type, arguments) -> {
+        typedArguments.forEach((kind, arguments) -> {
 
                     RequiredArgumentBuilder<D, ?> builder = RequiredArgumentBuilder.argument(
-                            getCommonArgumentId(type, arguments),
-                            type.getArgumentType()
+                            getCommonArgumentId(kind, arguments),
+                            adapter.argumentType(kind)
                     );
 
                     // only allow suggestions for string-types
-                    if (type == CommonNodeType.GREEDY || type == CommonNodeType.STRING || type == CommonNodeType.WORD)
-                        builder.suggests(suggestionProvider);
+                    if (kind.hasSuggestions()) builder.suggests(suggestionProvider);
 
-                    builder.requires(d -> {
-                        C context = contextConverter.apply(d);
-                        return arguments.stream().anyMatch(arg -> arg.isValid(context));
-                    });
+                    PermissionRequirement permissions = PermissionRequirement.anyOf(arguments.stream()
+                            .map(Command::getPermissionRequirement)
+                            .toList());
+                    builder.requires(adapter.requirement(
+                            permissions,
+                            context -> arguments.stream().anyMatch(arg -> arg.isValid(context))
+                    ));
 
                     if (arguments.stream().map(Command::getExecutable).anyMatch(Objects::nonNull))
                         builder.executes(executor);
 
-                    if (type != CommonNodeType.GREEDY) {
+                    if (kind != ArgumentKind.GREEDY) {
                         Collection<Command<C, T>> subCommands = arguments.stream()
                                 .flatMap(c -> c.getSubCommands().stream())
                                 .collect(Collectors.toSet());
-                        createCommandNodes(subCommands, suggestionProvider, executor, contextConverter).forEach(builder::then);
+                        createCommandNodes(subCommands, suggestionProvider, executor, adapter).forEach(builder::then);
                     }
 
                     commandNodes.add(builder.build());
@@ -162,10 +162,10 @@ public final class BrigadierBridge {
 
     }
 
-    private static <C, T> String getCommonArgumentId(CommonNodeType type, Collection<ArgumentCommand<C, T>> arguments) {
+    private static <C, T> String getCommonArgumentId(ArgumentKind kind, Collection<ArgumentCommand<C, T>> arguments) {
         String commonNodeName;
         if (arguments.size() <= 3) {
-            commonNodeName = type == CommonNodeType.GREEDY ? "..." : arguments.stream()
+            commonNodeName = kind == ArgumentKind.GREEDY ? "..." : arguments.stream()
                     .map(ArgumentCommand::getArgumentId)
                     .distinct()
                     .sorted()
@@ -174,44 +174,6 @@ public final class BrigadierBridge {
             commonNodeName = "arg-" + UUID.randomUUID().toString().substring(0, 8);
         }
         return commonNodeName;
-    }
-
-    private enum CommonNodeType {
-
-        INTEGER (LongArgumentType.longArg()),
-        NUMBER (DoubleArgumentType.doubleArg()),
-        WORD (StringArgumentType.word()),
-        STRING (StringArgumentType.string()),
-        GREEDY (StringArgumentType.greedyString());
-
-        private final ArgumentType<?> argumentType;
-
-        CommonNodeType (ArgumentType<?> argumentType) {
-            this.argumentType = argumentType;
-        }
-
-        public ArgumentType<?> getArgumentType() {
-            return argumentType;
-        }
-
-        private static CommonNodeType getFor(ArgumentCommand<?, ?> argumentCommand) {
-            var parser = argumentCommand.getArgumentParser();
-
-            if (parser instanceof NumberArgumentParser) {
-                Class<?> numberType = ((NumberArgumentParser<?, ?>) parser).getType();
-                if (numberType == Float.class || numberType == Double.class) return NUMBER;
-                return INTEGER;
-            }
-
-            if (parser instanceof SimpleArgumentParser) {
-                var sParser = (SimpleArgumentParser<?, ?>) parser;
-                if (sParser.isGreedy()) return GREEDY;
-                if (sParser.isAllowQuoted()) return STRING;
-                return WORD;
-            }
-
-            return GREEDY;
-        }
     }
 
 }
